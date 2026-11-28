@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F141C" />
+  <meta name="description" content="Crosswordie — Clueless Crossword × Wordle Deduction" />
+  <title>Crosswordie — Clueless Crossword × Wordle</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css?v=1.4.0" />
+</head>
+<body>
+  <div id="app-root" class="app-shell">
+    <!-- Loading View -->
+    <div id="loading-screen" class="screen-center">
+      <div class="spinner" aria-label="Loading Crosswordie"></div>
+      <div class="loading-caption">Loading Crosswordie…</div>
+    </div>
+
+    <!-- Opening Menu View -->
+    <main id="menu-screen" class="menu-screen hidden" aria-label="Opening Menu">
+      <div class="menu-layout">
+        <div class="menu-hero-pane">
+          <div class="menu-top">
+            <div class="logo-row" aria-hidden="true">
+              <span class="logo-tile bg-green">C</span>
+              <span class="logo-tile bg-blue">R</span>
+              <span class="logo-tile bg-yellow">O</span>
+              <span class="logo-tile bg-green">S</span>
+              <span class="logo-tile bg-elevated">S</span>
+            </div>
+            <h1 class="brand-heading">CROSSWORDIE</h1>
+            <p class="brand-tagline">Clueless Crossword × Wordle Deduction</p>
+
+            <div id="menu-stats-strip" class="stats-strip hidden">
+              <span id="menu-streak" class="strip-green">🔥 Streak: 0</span>
+              <span id="menu-endless-lvl" class="strip-blue">Endless Lvl: 1</span>
+              <span id="menu-words" class="strip-primary">Words: 0</span>
+            </div>
+          </div>
+
+          <div class="desktop-hero-pitch desktop-only">
+            <div class="pitch-item">
+              <span class="pitch-icon">🟩</span>
+              <div>
+                <strong>Wordle Meets Crossword</strong>
+                <span>Solve interlocking 3–6 letter words in 5 tries each.</span>
+              </div>
+            </div>
+            <div class="pitch-item">
+              <span class="pitch-icon">🔒</span>
+              <div>
+                <strong>The Cascade Hook</strong>
+                <span>Every solved word locks green intersection hints into crossing words!</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="utility-row utility-desktop desktop-only">
+            <button id="btn-menu-stats-desktop" type="button" class="btn btn-outline">📊 STATISTICS</button>
+            <button id="btn-menu-rules-desktop" type="button" class="btn btn-outline">❓ HOW TO PLAY</button>
+          </div>
+        </div>
+
+        <div class="menu-controls-pane">
+          <!-- Paused Game Resume Banner -->
+          <div id="menu-resume-card" class="resume-card hidden" role="button" tabindex="0">
+            <div class="resume-info">
+              <div class="resume-kicker">PAUSED GAME IN PROGRESS</div>
+              <div id="menu-resume-title" class="resume-title">Daily Puzzle • Medium</div>
+              <div id="menu-resume-sub" class="resume-sub">0 / 7 Words Completed • 0 PTS</div>
+            </div>
+            <button id="btn-menu-resume" type="button" class="btn btn-green btn-compact">▶ RESUME</button>
+          </div>
+
+          <!-- Difficulty Selector -->
+          <section class="difficulty-section" aria-label="Choose Difficulty Level">
+            <div class="section-label">CHOOSE DIFFICULTY LEVEL</div>
+            <div id="difficulty-list" class="difficulty-list"></div>
+          </section>
+
+          <!-- Play Mode Buttons -->
+          <div class="play-buttons">
+            <button id="btn-play-daily" type="button" class="btn btn-green btn-lg">
+              📅 PLAY DAILY PUZZLE (MEDIUM)
+            </button>
+            <button id="btn-play-endless" type="button" class="btn btn-blue btn-lg">
+              ▶ PLAY ENDLESS MODE (MEDIUM)
+            </button>
+          </div>
+
+          <!-- Utility Row (Mobile) -->
+          <div class="utility-row mobile-only-grid">
+            <button id="btn-menu-stats" type="button" class="btn btn-outline">📊 STATS</button>
+            <button id="btn-menu-rules" type="button" class="btn btn-outline">❓ RULES</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Active Puzzle Game View -->
+    <main id="game-screen" class="game-screen hidden" aria-label="Crosswordie Game">
+      <!-- 1. Top Header Bar -->
+      <header class="top-header">
+        <div class="hdr-left">
+          <button id="btn-pause" type="button" class="icon-box-btn" title="Pause / Menu (Esc)" aria-label="Pause or Menu">
+            ⏸
+          </button>
+          <div class="hdr-titles">
+            <div class="hdr-brand-row">
+              <span class="hdr-brand">CROSSWORDIE</span>
+              <span id="hdr-streak-badge" class="streak-pill hidden">🔥1</span>
+            </div>
+            <div id="hdr-subtitle" class="hdr-sub">Medium • Daily</div>
+          </div>
+        </div>
+
+        <div class="mode-segmented" role="tablist" aria-label="Game Mode">
+          <button id="tab-daily" type="button" class="mode-pill active">Daily</button>
+          <button id="tab-endless" type="button" class="mode-pill">Endless</button>
+        </div>
+
+        <div class="hdr-right">
+          <div class="score-block">
+            <div id="hdr-score" class="hdr-score">0 PTS</div>
+            <div id="hdr-hints-strikes" class="hdr-hints">💡 2 Hints</div>
+          </div>
+          <button id="btn-hdr-summary" type="button" class="hdr-icon-btn trophy hidden" title="Puzzle Summary" aria-label="Puzzle Summary">🏆</button>
+          <button id="btn-hdr-stats" type="button" class="hdr-icon-btn" title="Statistics" aria-label="Statistics">📊</button>
+          <button id="btn-hdr-help" type="button" class="hdr-icon-btn" title="How to Play" aria-label="How to Play">❓</button>
+        </div>
+      </header>
+
+      <div class="hdr-divider"></div>
+
+      <!-- Arena Wrapper: Transparent on mobile, 2-Column Side-by-Side Workspace on Desktop -->
+      <div class="game-arena">
+        <!-- 2. Crossword Grid + Quick Slot Pills -->
+        <section class="crossword-zone" aria-label="Crossword Grid">
+          <div class="desktop-card-header desktop-only">
+            <span class="card-kicker">CROSSWORD GRID</span>
+            <span id="desktop-board-progress" class="card-progress">0 / 7 Words Solved</span>
+          </div>
+          <div class="crossword-board-wrap">
+            <div id="crossword-board" class="crossword-board"></div>
+          </div>
+          <div id="slot-pills-bar" class="slot-pills-bar"></div>
+        </section>
+
+        <!-- 3. Wordle Guess Panel + Power-Up Assist Bar -->
+        <section class="guess-zone" aria-label="Wordle Deduction Panel">
+          <div class="word-header-bar">
+            <button id="btn-prev-slot" type="button" class="nav-arrow-btn" title="Previous Word (Shift+Tab)" aria-label="Previous Word">‹</button>
+            <div class="word-header-center">
+              <div id="active-word-title" class="active-word-title">1 ACROSS • 5 LETTERS</div>
+              <div id="active-word-banner" class="active-word-banner hidden"></div>
+            </div>
+            <button id="btn-next-slot" type="button" class="nav-arrow-btn" title="Next Word (Tab)" aria-label="Next Word">›</button>
+          </div>
+
+          <div id="assist-bar" class="assist-bar">
+            <button id="btn-hint-words" type="button" class="assist-chip chip-yellow">
+              <span>💡</span>
+              <span id="lbl-hint-words">3-Word Hint (2)</span>
+            </button>
+            <button id="btn-hint-letter" type="button" class="assist-chip chip-green">
+              <span>🔓</span>
+              <span id="lbl-hint-letter">Free Letter (2)</span>
+            </button>
+            <button id="btn-give-up" type="button" class="assist-chip chip-amber chip-narrow">
+              <span>🏳</span>
+              <span>Give Up</span>
+            </button>
+          </div>
+
+          <div class="guess-matrix-wrap">
+            <div id="guess-matrix" class="guess-matrix"></div>
+          </div>
+
+          <!-- Desktop-Only Deduction Status & Submit Controls (replaces On-Screen Keyboard) -->
+          <div id="desktop-controls" class="desktop-controls desktop-only">
+            <div id="desktop-letter-tracker" class="desktop-letter-tracker"></div>
+
+            <div id="desktop-action-row" class="desktop-action-row">
+              <button id="btn-desktop-backspace" type="button" class="btn btn-outline desktop-clear-btn" title="Delete Last Letter (Backspace)">
+                ⌫ Backspace
+              </button>
+              <button id="btn-desktop-submit" type="button" class="btn desktop-submit-btn">
+                SUBMIT GUESS ↵
+              </button>
+            </div>
+
+            <div class="desktop-shortcuts-hint" aria-label="Keyboard Shortcuts">
+              <span><kbd>A–Z</kbd> Type</span>
+              <span><kbd>Enter</kbd> Submit</span>
+              <span><kbd>⌫</kbd> Delete</span>
+              <span><kbd>Tab</kbd> Next Word</span>
+              <span><kbd>Space</kbd> Flip Across/Down</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 4. Context-Aware Custom QWERTY Keyboard (Mobile & Touch Only — Hidden on Desktop) -->
+      <section class="keyboard-zone" aria-label="Keyboard">
+        <div id="keyboard-row-1" class="kb-row"></div>
+        <div id="keyboard-row-2" class="kb-row kb-row-inset"></div>
+        <div id="keyboard-row-3" class="kb-row"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal Dialog Overlay -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-content" class="modal-card"></div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js?v=1.4.0"></script>
+</body>
+</html>

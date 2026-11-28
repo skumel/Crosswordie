@@ -346,7 +346,7 @@ fun HowToPlayDialog(
             RuleBullet(
                 num = "3",
                 title = "The Cascade Hook 🔒",
-                desc = "When you solve a word, it locks into the crossword! Every letter it shares with intersecting unsolved words automatically pre-fills as a locked Green hint."
+                desc = "When you solve a word, it locks into the crossword and passes Green intersection hints to crossing words! Easy & Medium keep Green letters unlocked so you can play multi-word openers; Hard Mode locks confirmed Green positions."
             )
             Spacer(modifier = Modifier.height(8.dp))
 

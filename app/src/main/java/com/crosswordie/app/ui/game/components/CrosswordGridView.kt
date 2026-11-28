@@ -66,6 +66,7 @@ fun CrosswordGridView(
     modifier: Modifier = Modifier
 ) {
     val activeSlotCoords = remember(activeSlot) { activeSlot?.coords?.toSet() ?: emptySet() }
+    val activeDiscoveredGreens = remember(activeSlot) { activeSlot?.discoveredGreenIndices ?: emptyMap() }
     val activeCursorCoord = remember(activeSlot, cursorIndex) {
         activeSlot?.coords?.getOrNull(cursorIndex)
     }
@@ -106,8 +107,22 @@ fun CrosswordGridView(
                             val isInActiveSlot = coord in activeSlotCoords
                             val isCursorCell = coord == activeCursorCoord
                             val idxInActiveSlot = activeSlot?.indexOfCoord(coord) ?: -1
+                            val discoveredGreenChar = if (
+                                isInActiveSlot &&
+                                idxInActiveSlot >= 0 &&
+                                activeSlot?.isCompleted == false
+                            ) {
+                                activeDiscoveredGreens[idxInActiveSlot]
+                            } else null
+                            val typedChar = if (isInActiveSlot && idxInActiveSlot >= 0) {
+                                currentInputMap[idxInActiveSlot]
+                            } else null
+                            val isDiscoveredGreenShown = cell?.lockedChar == null &&
+                                discoveredGreenChar != null &&
+                                (typedChar == null || typedChar == discoveredGreenChar)
                             val typedPreviewChar = if (isInActiveSlot && idxInActiveSlot >= 0) {
-                                activeSlot?.lockedIndices?.get(idxInActiveSlot) ?: currentInputMap[idxInActiveSlot]
+                                activeSlot?.lockedIndices?.get(idxInActiveSlot)
+                                    ?: if (isDiscoveredGreenShown) discoveredGreenChar else typedChar
                             } else null
 
                             CrosswordCellBox(
@@ -115,6 +130,7 @@ fun CrosswordGridView(
                                 cellSize = cellSize,
                                 isInActiveSlot = isInActiveSlot,
                                 isCursorCell = isCursorCell,
+                                isDiscoveredGreen = isDiscoveredGreenShown,
                                 typedPreviewChar = typedPreviewChar,
                                 isNewlyUnlocked = coord in newlyUnlockedCoords,
                                 onClick = {
@@ -191,6 +207,7 @@ private fun CrosswordCellBox(
     cellSize: Dp,
     isInActiveSlot: Boolean,
     isCursorCell: Boolean,
+    isDiscoveredGreen: Boolean,
     typedPreviewChar: Char?,
     isNewlyUnlocked: Boolean,
     onClick: () -> Unit
@@ -228,6 +245,7 @@ private fun CrosswordCellBox(
     val targetBgColor = when {
         cell.isRevealedByFailure -> WordleRevealedAmber.copy(alpha = if (isInActiveSlot) 0.9f else 0.72f)
         isLocked -> if (isInActiveSlot) WordleGreenGlow.copy(alpha = 0.85f) else WordleGreen
+        isDiscoveredGreen -> WordleGreen.copy(alpha = 0.52f)
         isInActiveSlot -> SlotActiveFill
         else -> SlateSurfaceElevated
     }
@@ -240,6 +258,7 @@ private fun CrosswordCellBox(
 
     val borderColor = when {
         isCursorCell -> CellCursorBorder
+        isDiscoveredGreen -> WordleGreenGlow.copy(alpha = 0.85f)
         isInActiveSlot -> SlotActiveBorder
         isLocked -> WordleGreenGlow.copy(alpha = 0.6f)
         else -> SlateSurface
@@ -252,7 +271,7 @@ private fun CrosswordCellBox(
 
     val displayedChar = cell.lockedChar ?: typedPreviewChar
     val charColor = when {
-        cell.lockedChar != null -> TextPrimary
+        cell.lockedChar != null || isDiscoveredGreen -> TextPrimary
         typedPreviewChar != null -> SlotActiveBorder
         else -> TextPrimary
     }
@@ -273,7 +292,7 @@ private fun CrosswordCellBox(
         if (cell.clueNumber != null) {
             Text(
                 text = cell.clueNumber.toString(),
-                color = if (isLocked) TextPrimary.copy(alpha = 0.85f) else TextMuted,
+                color = if (isLocked || isDiscoveredGreen) TextPrimary.copy(alpha = 0.85f) else TextMuted,
                 fontSize = (cellSize.value * 0.21f).coerceIn(8f, 11f).sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier

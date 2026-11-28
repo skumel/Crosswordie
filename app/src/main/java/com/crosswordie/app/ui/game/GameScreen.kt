@@ -127,6 +127,7 @@ fun GameScreen(
                 // 3. Middle Zone (~39% weight): Dynamic 3-6 Letter Wordle Guess Matrix + Assist Bar
                 WordGuessPanel(
                     activeSlot = activeSlot,
+                    locksGreenHints = board.difficulty.locksGreenHints,
                     hintsRemaining = board.hintsRemaining,
                     currentInputMap = state.currentInputMap,
                     cursorIndex = state.cursorIndex,
@@ -147,7 +148,7 @@ fun GameScreen(
 
                 // 4. Bottom Zone: Context-Aware Custom QWERTY Keyboard (Backspace on Left, Green Guess on Right)
                 val isSubmitReady = !activeSlot.isCompleted &&
-                    (state.currentInputMap.keys + activeSlot.lockedIndices.keys).size == activeSlot.length
+                    (state.currentInputMap.keys + activeSlot.knownGreenIndices.keys).size == activeSlot.length
 
                 GameKeyboard(
                     keyboardState = state.keyboardState,

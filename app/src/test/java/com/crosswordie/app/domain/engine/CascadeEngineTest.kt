@@ -241,6 +241,58 @@ class CascadeEngineTest {
     }
 
     @Test
+    fun `easy and medium unlock green hints while hard mode locks them and discovered greens stay local until solved`() {
+        assertFalse(com.crosswordie.app.domain.model.DifficultyLevel.EASY.locksGreenHints)
+        assertFalse(com.crosswordie.app.domain.model.DifficultyLevel.MEDIUM.locksGreenHints)
+        assertTrue(com.crosswordie.app.domain.model.DifficultyLevel.HARD.locksGreenHints)
+
+        val mediumBoard = generator.generate(
+            seed = 777L,
+            difficulty = com.crosswordie.app.domain.model.DifficultyLevel.MEDIUM
+        )
+        val firstSlot = mediumBoard.activeSlot!!
+        val firstCoords = firstSlot.coords.toSet()
+        val crossingSlot = mediumBoard.slots.first { other ->
+            other.id != firstSlot.id && other.coords.any { it in firstCoords }
+        }
+        val sharedCoord = crossingSlot.coords.first { it in firstCoords }
+        val idxInFirst = firstSlot.indexOfCoord(sharedCoord)
+        val idxInCrossing = crossingSlot.indexOfCoord(sharedCoord)
+        val exactSharedChar = firstSlot.targetWord[idxInFirst]
+
+        // Guess 1 on Medium: match the shared intersection letter Green, wrong everywhere else
+        val guess1 = CharArray(firstSlot.length) { i ->
+            if (i == idxInFirst) exactSharedChar else (if (firstSlot.targetWord[i] != 'Z') 'Z' else 'Q')
+        }.concatToString()
+        val afterGuess1 = CascadeEngine.submitGuess(mediumBoard, guess1).updatedBoard
+        val slotAfterGuess1 = afterGuess1.slotById(firstSlot.id)!!
+        val crossingAfterGuess1 = afterGuess1.slotById(crossingSlot.id)!!
+
+        // Active word records the discovered Green for ghost/grid display, WITHOUT passing it to crossingSlot!
+        assertEquals(exactSharedChar, slotAfterGuess1.discoveredGreenIndices[idxInFirst])
+        assertEquals(exactSharedChar, slotAfterGuess1.knownGreenIndices[idxInFirst])
+        assertFalse(
+            "Crossing word must NOT receive discovered green before active word is solved",
+            crossingAfterGuess1.lockedIndices.containsKey(idxInCrossing)
+        )
+        assertTrue(crossingAfterGuess1.discoveredGreenIndices.isEmpty())
+
+        // Guess 2 on Medium: player can freely play a second opener that does NOT keep exactSharedChar at idxInFirst
+        val otherChar = if (exactSharedChar != 'A') 'A' else 'E'
+        val openerGuess2 = CharArray(firstSlot.length) { i ->
+            if (i == idxInFirst) otherChar else (if (exactSharedChar != 'S') 'S' else 'T')
+        }.concatToString()
+        val afterGuess2 = CascadeEngine.submitGuess(afterGuess1, openerGuess2).updatedBoard
+        val slotAfterGuess2 = afterGuess2.slotById(firstSlot.id)!!
+
+        // Previously discovered Green at idxInFirst is still remembered in discoveredGreenIndices and keyboard!
+        assertEquals(2, slotAfterGuess2.guesses.size)
+        assertEquals(exactSharedChar, slotAfterGuess2.discoveredGreenIndices[idxInFirst])
+        val kb = WordleEvaluator.computeKeyboardState(slotAfterGuess2.guesses, slotAfterGuess2.lockedIndices)
+        assertEquals(LetterState.CORRECT, kb[exactSharedChar])
+    }
+
+    @Test
     fun `expanded vocabulary includes names of people, places, and things`() {
         assertTrue(wordIndex.isValidGuess("PARIS"))
         assertTrue(wordIndex.isValidGuess("TOKYO"))

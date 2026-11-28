@@ -39,34 +39,38 @@ enum class DifficultyLevel(
     val maxWords: Int,
     val starterHints: Int,
     val dailyHintAllowance: Int,
-    val scoreMultiplierPercent: Int
+    val scoreMultiplierPercent: Int,
+    val locksGreenHints: Boolean
 ) {
     EASY(
         displayName = "Easy",
-        description = "5x5 Grid • 6 Words • 1 Starter Letter • 3 Hints",
+        description = "5x5 Grid • Unlocked Green Hints • 1 Starter • 3 Hints",
         prefer5x5 = true,
         maxWords = 6,
         starterHints = 1,
         dailyHintAllowance = 3,
-        scoreMultiplierPercent = 100
+        scoreMultiplierPercent = 100,
+        locksGreenHints = false
     ),
     MEDIUM(
         displayName = "Medium",
-        description = "6x6 Grid • 6–7 Words • Classic Deduction • 2 Hints",
+        description = "6x6 Grid • 6–7 Words • Unlocked Green Hints • 2 Hints",
         prefer5x5 = false,
         maxWords = 7,
         starterHints = 0,
         dailyHintAllowance = 2,
-        scoreMultiplierPercent = 125
+        scoreMultiplierPercent = 125,
+        locksGreenHints = false
     ),
     HARD(
         displayName = "Hard",
-        description = "6x6 Dense Grid • 7–8 Words • 1.5x Points • 1 Hint",
+        description = "6x6 Dense Grid • Locked Letters • 1.5x Points • 1 Hint",
         prefer5x5 = false,
         maxWords = 8,
         starterHints = 0,
         dailyHintAllowance = 1,
-        scoreMultiplierPercent = 150
+        scoreMultiplierPercent = 150,
+        locksGreenHints = true
     )
 }
 
@@ -133,6 +137,37 @@ data class WordSlot(
 
     val isCompleted: Boolean
         get() = status == SlotStatus.SOLVED || status == SlotStatus.REVEALED_FAILED
+
+    /**
+     * Positional Green letters discovered by the player in prior guesses on this specific word
+     * (excluding [lockedIndices], and never passed to crossing words until this word is solved).
+     */
+    val discoveredGreenIndices: Map<Int, Char>
+        get() {
+            if (guesses.isEmpty()) return emptyMap()
+            val map = HashMap<Int, Char>()
+            for (row in guesses) {
+                for ((idx, tile) in row.tiles.withIndex()) {
+                    if ((tile.state == LetterState.CORRECT || tile.state == LetterState.LOCKED_HINT) &&
+                        !lockedIndices.containsKey(idx)
+                    ) {
+                        map[idx] = tile.char
+                    }
+                }
+            }
+            return map
+        }
+
+    /**
+     * All confirmed Green positions known for this word: both [lockedIndices] (from intersections/hints)
+     * and [discoveredGreenIndices] (from prior guesses on this word).
+     */
+    val knownGreenIndices: Map<Int, Char>
+        get() = if (guesses.isEmpty()) {
+            lockedIndices
+        } else {
+            HashMap(discoveredGreenIndices).apply { putAll(lockedIndices) }
+        }
 
     val remainingGuesses: Int
         get() = (MAX_GUESSES - guesses.size).coerceAtLeast(0)

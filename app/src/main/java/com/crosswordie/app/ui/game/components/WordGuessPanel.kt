@@ -67,6 +67,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun WordGuessPanel(
     activeSlot: WordSlot,
+    locksGreenHints: Boolean,
     hintsRemaining: Int,
     currentInputMap: Map<Int, Char>,
     cursorIndex: Int,
@@ -139,7 +140,8 @@ fun WordGuessPanel(
                     activeSlot.status == SlotStatus.REVEALED_FAILED -> "REVEALED: ${activeSlot.targetWord} (0 PTS)"
                     else -> {
                         val hintsCount = activeSlot.lockedIndices.size
-                        val hintSuffix = if (hintsCount > 0) " • $hintsCount LOCKED HINT${if (hintsCount > 1) "S" else ""}" else ""
+                        val hintLabel = if (locksGreenHints) "LOCKED HINT" else "GREEN HINT"
+                        val hintSuffix = if (hintsCount > 0) " • $hintsCount $hintLabel${if (hintsCount > 1) "S" else ""}" else ""
                         "${activeSlot.clueNumber} $dirLabel • ${activeSlot.length} LETTERS$hintSuffix"
                     }
                 }
@@ -244,6 +246,8 @@ fun WordGuessPanel(
             val tileSize: Dp = min(min(maxTileHeight, maxTileWidth), 48.dp).coerceAtLeast(24.dp)
 
             val activeRowIndex = activeSlot.guesses.size
+            val discoveredGreens = remember(activeSlot) { activeSlot.discoveredGreenIndices }
+            val knownGreens = remember(activeSlot) { activeSlot.knownGreenIndices }
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
@@ -271,6 +275,7 @@ fun WordGuessPanel(
                                         rowIdx = rowIdx,
                                         colIdx = colIdx,
                                         tile = tile,
+                                        showLockBadge = locksGreenHints,
                                         tileSize = tileSize,
                                         animateFlip = shouldFlipAnimate
                                     )
@@ -278,13 +283,17 @@ fun WordGuessPanel(
 
                                 isCurrentInputRow -> {
                                     val lockedHintChar = activeSlot.lockedIndices[colIdx]
-                                    val isLockedHint = lockedHintChar != null
-                                    val ch = lockedHintChar ?: currentInputMap[colIdx]
-                                    val isCursor = (colIdx == cursorIndex && !isLockedHint)
+                                    val discoveredGreenChar = discoveredGreens[colIdx]
+                                    val knownGreenChar = lockedHintChar ?: discoveredGreenChar
+                                    val typedChar = currentInputMap[colIdx]
+                                    val isHardLocked = locksGreenHints && knownGreenChar != null
+                                    val isCursor = (colIdx == cursorIndex && !isHardLocked)
 
                                     ActiveInputTile(
-                                        char = ch,
-                                        isLockedHint = isLockedHint,
+                                        typedChar = typedChar,
+                                        lockedHintChar = lockedHintChar,
+                                        discoveredGreenChar = discoveredGreenChar,
+                                        locksGreenHints = locksGreenHints,
                                         isCursor = isCursor,
                                         tileSize = tileSize,
                                         onClick = { onTileTapped(colIdx) }
@@ -293,9 +302,9 @@ fun WordGuessPanel(
 
                                 else -> {
                                     // Future empty row (or completed word remaining rows):
-                                    // Show subtle locked hint ghost letters if slot is still in progress
+                                    // Show faint green ghost letters for both intersection hints and already-found Green letters
                                     val ghostLockedChar = if (!activeSlot.isCompleted) {
-                                        activeSlot.lockedIndices[colIdx]
+                                        knownGreens[colIdx]
                                     } else null
 
                                     FutureGuessTile(
@@ -318,6 +327,7 @@ private fun SubmittedGuessTile(
     rowIdx: Int,
     colIdx: Int,
     tile: EvaluatedTile,
+    showLockBadge: Boolean,
     tileSize: Dp,
     animateFlip: Boolean
 ) {
@@ -342,14 +352,14 @@ private fun SubmittedGuessTile(
     } else {
         when (tile.state) {
             LetterState.CORRECT -> WordleGreen
-            LetterState.LOCKED_HINT -> WordleGreenLocked
+            LetterState.LOCKED_HINT -> if (showLockBadge) WordleGreenLocked else WordleGreen
             LetterState.PRESENT -> WordleYellow
             LetterState.ABSENT -> WordleGray
             LetterState.UNKNOWN -> SlateSurfaceElevated
         }
     }
 
-    val borderColor = if (tile.state == LetterState.LOCKED_HINT && isRevealedFace) {
+    val borderColor = if (tile.state == LetterState.LOCKED_HINT && showLockBadge && isRevealedFace) {
         WordleGreenGlow
     } else {
         Color.Transparent
@@ -373,7 +383,7 @@ private fun SubmittedGuessTile(
             fontSize = (tileSize.value * 0.44f).coerceIn(13f, 20f).sp,
             fontWeight = FontWeight.ExtraBold
         )
-        if (tile.state == LetterState.LOCKED_HINT && isRevealedFace) {
+        if (tile.state == LetterState.LOCKED_HINT && showLockBadge && isRevealedFace) {
             Icon(
                 imageVector = Icons.Default.Lock,
                 contentDescription = "Locked Intersection",
@@ -389,27 +399,53 @@ private fun SubmittedGuessTile(
 
 @Composable
 private fun ActiveInputTile(
-    char: Char?,
-    isLockedHint: Boolean,
+    typedChar: Char?,
+    lockedHintChar: Char?,
+    discoveredGreenChar: Char?,
+    locksGreenHints: Boolean,
     isCursor: Boolean,
     tileSize: Dp,
     onClick: () -> Unit
 ) {
+    val knownGreenChar = lockedHintChar ?: discoveredGreenChar
+    val isHardLocked = locksGreenHints && knownGreenChar != null
+    val displayChar = if (isHardLocked) knownGreenChar else (typedChar ?: knownGreenChar)
+    val isUntypedIntersectionHint = !isHardLocked && typedChar == null && lockedHintChar != null
+    val isUntypedDiscoveredGhost = !isHardLocked && typedChar == null && lockedHintChar == null && discoveredGreenChar != null
+    val isConfirmedGreenTyped = !isHardLocked && typedChar != null && knownGreenChar != null && typedChar == knownGreenChar
+    val isOverriddenGreenHint = !isHardLocked && typedChar != null && knownGreenChar != null && typedChar != knownGreenChar
+
     val bgColor = when {
-        isLockedHint -> WordleGreenLocked.copy(alpha = 0.88f)
+        isHardLocked -> WordleGreenLocked.copy(alpha = 0.88f)
+        isConfirmedGreenTyped -> WordleGreen.copy(alpha = 0.78f)
+        isUntypedIntersectionHint -> WordleGreenLocked.copy(alpha = if (isCursor) 0.58f else 0.48f)
+        isUntypedDiscoveredGhost -> WordleGreenLocked.copy(alpha = if (isCursor) 0.36f else 0.24f)
         isCursor -> SlotActiveFill
-        char != null -> SlateSurfaceElevated
+        displayChar != null -> SlateSurfaceElevated
         else -> SlateSurface
     }
 
     val borderColor = when {
-        isLockedHint -> WordleGreenGlow
+        isHardLocked -> WordleGreenGlow
         isCursor -> CellCursorBorder
-        char != null -> SlotActiveBorder
+        isConfirmedGreenTyped || isUntypedIntersectionHint -> WordleGreenGlow.copy(alpha = 0.85f)
+        isUntypedDiscoveredGhost -> WordleGreen.copy(alpha = 0.6f)
+        displayChar != null -> SlotActiveBorder
         else -> SlateSurfaceElevated
     }
 
-    val borderWidth = if (isCursor || isLockedHint) 2.dp else 1.2.dp
+    val borderWidth = when {
+        isCursor || isHardLocked -> 2.dp
+        isUntypedIntersectionHint || isConfirmedGreenTyped -> 1.5.dp
+        isUntypedDiscoveredGhost -> 1.3.dp
+        else -> 1.2.dp
+    }
+
+    val letterColor = when {
+        isUntypedDiscoveredGhost -> WordleGreenGlow.copy(alpha = 0.78f)
+        isUntypedIntersectionHint -> TextPrimary.copy(alpha = 0.92f)
+        else -> TextPrimary
+    }
 
     Box(
         modifier = Modifier
@@ -417,26 +453,36 @@ private fun ActiveInputTile(
             .clip(RoundedCornerShape(7.dp))
             .background(bgColor)
             .border(borderWidth, borderColor, RoundedCornerShape(7.dp))
-            .clickable(enabled = !isLockedHint, onClick = onClick),
+            .clickable(enabled = !isHardLocked, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (char != null) {
+        if (displayChar != null) {
             Text(
-                text = char.toString(),
-                color = TextPrimary,
+                text = displayChar.toString(),
+                color = letterColor,
                 fontSize = (tileSize.value * 0.44f).coerceIn(13f, 20f).sp,
                 fontWeight = FontWeight.ExtraBold
             )
         }
-        if (isLockedHint) {
+        if (isHardLocked) {
             Icon(
                 imageVector = Icons.Default.Lock,
-                contentDescription = "Pre-filled Intersection Hint",
+                contentDescription = "Locked Green Letter",
                 tint = TextPrimary.copy(alpha = 0.9f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(2.dp)
                     .size((tileSize.value * 0.22f).coerceIn(8f, 11f).dp)
+            )
+        } else if (isOverriddenGreenHint) {
+            Text(
+                text = knownGreenChar.toString(),
+                color = WordleGreenGlow,
+                fontSize = (tileSize.value * 0.22f).coerceIn(8f, 10f).sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 3.dp, top = 1.dp)
             )
         }
     }

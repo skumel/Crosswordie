@@ -66,13 +66,14 @@ class GameViewModel(
 
             val previewBoard = _uiState.value.board ?: savedDaily ?: savedEndless
             val activePreviewSlot = previewBoard?.activeSlot
-            val syncedInputMap = if (activePreviewSlot != null) {
-                HashMap(activePreviewSlot.lockedIndices)
+            val enforcedPreviewLocks = if (activePreviewSlot != null) {
+                enforcedLocksFor(previewBoard, activePreviewSlot)
             } else {
                 emptyMap()
             }
+            val syncedInputMap = HashMap(enforcedPreviewLocks)
             val syncedCursor = if (activePreviewSlot != null) {
-                findFirstUnlockedIndex(activePreviewSlot, 0)
+                findFirstEditableIndex(activePreviewSlot, enforcedPreviewLocks, 0)
             } else {
                 0
             }
@@ -92,13 +93,13 @@ class GameViewModel(
                     selectedDifficulty = stats.preferredDifficulty,
                     board = previewBoard,
                     currentInputMap = if (it.currentInputMap.isNotEmpty() && it.board?.puzzleId == previewBoard?.puzzleId) {
-                        HashMap(it.currentInputMap).apply { putAll(syncedInputMap) }
+                        HashMap(it.currentInputMap).apply { putAll(enforcedPreviewLocks) }
                     } else {
                         syncedInputMap
                     },
                     cursorIndex = if (it.board?.puzzleId == previewBoard?.puzzleId &&
                         activePreviewSlot != null &&
-                        !activePreviewSlot.lockedIndices.containsKey(it.cursorIndex)
+                        !enforcedPreviewLocks.containsKey(it.cursorIndex)
                     ) {
                         it.cursorIndex
                     } else {
@@ -182,15 +183,16 @@ class GameViewModel(
         val currentBoard = _uiState.value.board
         if (currentBoard != null) {
             val slot = currentBoard.activeSlot
+            val enforcedLocks = if (slot != null) enforcedLocksFor(currentBoard, slot) else emptyMap()
             val mergedInput = HashMap(_uiState.value.currentInputMap)
             if (slot != null) {
-                mergedInput.putAll(slot.lockedIndices)
+                mergedInput.putAll(enforcedLocks)
             }
             val safeCursor = if (slot != null &&
-                (slot.lockedIndices.containsKey(_uiState.value.cursorIndex) ||
+                (enforcedLocks.containsKey(_uiState.value.cursorIndex) ||
                     _uiState.value.cursorIndex !in 0 until slot.length)
             ) {
-                findFirstUnlockedIndex(slot, 0)
+                findFirstEditableIndex(slot, enforcedLocks, 0)
             } else {
                 _uiState.value.cursorIndex
             }
@@ -324,8 +326,9 @@ class GameViewModel(
         persistBoardAsync(updatedBoard)
 
         val slot = updatedBoard.activeSlot ?: return
-        val prefilledInput = HashMap(slot.lockedIndices)
-        val firstEditableCursor = findFirstUnlockedIndex(slot, 0)
+        val enforcedLocks = enforcedLocksFor(updatedBoard, slot)
+        val prefilledInput = HashMap(enforcedLocks)
+        val firstEditableCursor = findFirstEditableIndex(slot, enforcedLocks, 0)
 
         _uiState.update { state ->
             state.copy(
@@ -358,26 +361,29 @@ class GameViewModel(
     }
 
     fun onGuessTileTapped(columnIndex: Int) {
-        val slot = _uiState.value.activeSlot ?: return
+        val board = _uiState.value.board ?: return
+        val slot = board.activeSlot ?: return
         if (slot.isCompleted) return
-        if (columnIndex in 0 until slot.length && !slot.lockedIndices.containsKey(columnIndex)) {
+        val enforcedLocks = enforcedLocksFor(board, slot)
+        if (columnIndex in 0 until slot.length && !enforcedLocks.containsKey(columnIndex)) {
             _uiState.update { it.copy(cursorIndex = columnIndex, bannerMessage = null) }
         }
     }
 
     fun onLetterTyped(char: Char) {
         val state = _uiState.value
-        val slot = state.activeSlot ?: return
-        if (slot.isCompleted || state.board?.isBoardComplete == true) return
+        val board = state.board ?: return
+        val slot = board.activeSlot ?: return
+        if (slot.isCompleted || board.isBoardComplete) return
 
         val upper = char.uppercaseChar()
-        val locked = slot.lockedIndices
+        val locked = enforcedLocksFor(board, slot)
 
         val targetIndex = if (!locked.containsKey(state.cursorIndex) && state.cursorIndex in 0 until slot.length) {
             state.cursorIndex
         } else {
-            findFirstEmptyUnlockedIndex(slot, state.currentInputMap)
-                ?: findFirstUnlockedIndex(slot, 0)
+            findFirstEmptyEditableIndex(slot, locked, state.currentInputMap)
+                ?: findFirstEditableIndex(slot, locked, 0)
         }
 
         if (locked.containsKey(targetIndex) || targetIndex !in 0 until slot.length) return
@@ -388,7 +394,7 @@ class GameViewModel(
         newInput.putAll(locked)
         newInput[targetIndex] = upper
 
-        val nextCursor = findNextUnlockedIndexAfter(slot, newInput, targetIndex)
+        val nextCursor = findNextEditableIndexAfter(slot, locked, newInput, targetIndex)
 
         _uiState.update {
             it.copy(
@@ -401,10 +407,11 @@ class GameViewModel(
 
     fun onBackspacePressed() {
         val state = _uiState.value
-        val slot = state.activeSlot ?: return
-        if (slot.isCompleted || state.board?.isBoardComplete == true) return
+        val board = state.board ?: return
+        val slot = board.activeSlot ?: return
+        if (slot.isCompleted || board.isBoardComplete) return
 
-        val locked = slot.lockedIndices
+        val locked = enforcedLocksFor(board, slot)
         val newInput = HashMap(state.currentInputMap)
         newInput.putAll(locked)
 
@@ -442,14 +449,24 @@ class GameViewModel(
         val slot = state.activeSlot ?: return
         if (slot.isCompleted || board.isBoardComplete) return
 
-        val effectiveInput = HashMap(state.currentInputMap.filterKeys { it in 0 until slot.length }).apply {
-            putAll(slot.lockedIndices)
+        val knownGreens = slot.knownGreenIndices
+        val sanitizedTyped = state.currentInputMap.filterKeys { it in 0 until slot.length }
+        val effectiveInput = if (board.difficulty.locksGreenHints) {
+            HashMap(sanitizedTyped).apply {
+                putAll(knownGreens)
+            }
+        } else {
+            // In Easy & Medium, user-typed letters can override green hints/ghosts so starter words work freely,
+            // while any untyped green position still contributes its green letter!
+            HashMap(knownGreens).apply {
+                putAll(sanitizedTyped)
+            }
         }
 
         if (effectiveInput.size < slot.length) {
             _uiState.update {
                 it.copy(
-                    currentInputMap = effectiveInput,
+                    currentInputMap = if (board.difficulty.locksGreenHints) effectiveInput else sanitizedTyped,
                     bannerMessage = "Complete all ${slot.length} letters first",
                     invalidGuessShakeTrigger = it.invalidGuessShakeTrigger + 1
                 )
@@ -540,22 +557,24 @@ class GameViewModel(
      */
     fun onSelectHintCandidateWord(candidateWord: String) {
         val state = _uiState.value
-        val slot = state.activeSlot ?: return
+        val board = state.board ?: return
+        val slot = board.activeSlot ?: return
         if (slot.isCompleted || candidateWord.length != slot.length) {
             _uiState.update { it.copy(showHintOptionsDialog = false) }
             return
         }
 
+        val enforcedLocks = enforcedLocksFor(board, slot)
         val filledInput = HashMap<Int, Char>(slot.length)
         for (i in 0 until slot.length) {
-            filledInput[i] = slot.lockedIndices[i] ?: candidateWord[i].uppercaseChar()
+            filledInput[i] = enforcedLocks[i] ?: candidateWord[i].uppercaseChar()
         }
-        val lastUnlocked = findNextUnlockedIndexAfter(slot, filledInput, slot.length - 1)
+        val lastEditable = findNextEditableIndexAfter(slot, enforcedLocks, filledInput, slot.length - 1)
 
         _uiState.update {
             it.copy(
                 currentInputMap = filledInput,
-                cursorIndex = lastUnlocked,
+                cursorIndex = lastEditable,
                 showHintOptionsDialog = false,
                 bannerMessage = "Loaded \"$candidateWord\" — tap GUESS to submit!"
             )
@@ -595,10 +614,17 @@ class GameViewModel(
             val updatedBoard = result.updatedBoard
             persistBoardAsync(updatedBoard)
             val updatedSlot = updatedBoard.activeSlot ?: return
-            val mergedInput = HashMap(state.currentInputMap).apply {
-                putAll(updatedSlot.lockedIndices)
+            val enforcedLocks = enforcedLocksFor(updatedBoard, updatedSlot)
+            val newlyRevealedIndices = updatedSlot.lockedIndices.keys - slot.lockedIndices.keys
+            val mergedInput = HashMap(state.currentInputMap.filterKeys { it in 0 until updatedSlot.length }).apply {
+                if (updatedBoard.difficulty.locksGreenHints) {
+                    putAll(enforcedLocks)
+                } else {
+                    for (idx in newlyRevealedIndices) remove(idx)
+                }
             }
-            val nextCursor = findFirstUnlockedIndex(updatedSlot, 0)
+            val nextCursor = findFirstEmptyEditableIndex(updatedSlot, enforcedLocks, mergedInput)
+                ?: findFirstEditableIndex(updatedSlot, enforcedLocks, 0)
             val nextKeyboard = WordleEvaluator.computeKeyboardState(
                 updatedSlot.guesses,
                 updatedSlot.lockedIndices
@@ -660,8 +686,9 @@ class GameViewModel(
         persistBoardAsync(updatedBoard)
 
         val nextSlot = updatedBoard.activeSlot ?: previousSlot
-        val nextInput = HashMap(nextSlot.lockedIndices)
-        val nextCursor = findFirstUnlockedIndex(nextSlot, 0)
+        val enforcedLocks = enforcedLocksFor(updatedBoard, nextSlot)
+        val nextInput = HashMap(enforcedLocks)
+        val nextCursor = findFirstEditableIndex(nextSlot, enforcedLocks, 0)
         val nextKeyboard = WordleEvaluator.computeKeyboardState(nextSlot.guesses, nextSlot.lockedIndices)
 
         val hintBonusSuffix = if (submission.bonusHintsEarned > 0) {
@@ -760,8 +787,9 @@ class GameViewModel(
         showEndDialog: Boolean
     ) {
         val slot = board.activeSlot
-        val prefilled = slot?.lockedIndices?.let { HashMap(it) } ?: emptyMap()
-        val firstCursor = if (slot != null) findFirstUnlockedIndex(slot, 0) else 0
+        val enforcedLocks = if (slot != null) enforcedLocksFor(board, slot) else emptyMap()
+        val prefilled = HashMap(enforcedLocks)
+        val firstCursor = if (slot != null) findFirstEditableIndex(slot, enforcedLocks, 0) else 0
         val keyboard = if (slot != null) {
             WordleEvaluator.computeKeyboardState(slot.guesses, slot.lockedIndices)
         } else {
@@ -840,42 +868,62 @@ class GameViewModel(
         }
     }
 
-    private fun findFirstUnlockedIndex(slot: WordSlot, startFrom: Int): Int {
+    /**
+     * Returns the enforced position locks for typing/cursor/submission:
+     * - Hard (`locksGreenHints = true`): All confirmed Green positions on this word (both intersection hints
+     *   and Green letters discovered in prior guesses on this word) are locked in place.
+     * - Easy & Medium (`locksGreenHints = false`): Green hints and discovered Greens are displayed visually,
+     *   but all positions remain editable so players can freely enter multi-word openers.
+     */
+    private fun enforcedLocksFor(board: PuzzleBoardState?, slot: WordSlot): Map<Int, Char> {
+        return if (board?.difficulty?.locksGreenHints == true) slot.knownGreenIndices else emptyMap()
+    }
+
+    private fun findFirstEditableIndex(
+        slot: WordSlot,
+        enforcedLocks: Map<Int, Char>,
+        startFrom: Int
+    ): Int {
         for (i in startFrom until slot.length) {
-            if (!slot.lockedIndices.containsKey(i)) return i
+            if (!enforcedLocks.containsKey(i)) return i
         }
         for (i in 0 until startFrom.coerceAtMost(slot.length)) {
-            if (!slot.lockedIndices.containsKey(i)) return i
+            if (!enforcedLocks.containsKey(i)) return i
         }
         return 0
     }
 
-    private fun findFirstEmptyUnlockedIndex(slot: WordSlot, inputMap: Map<Int, Char>): Int? {
+    private fun findFirstEmptyEditableIndex(
+        slot: WordSlot,
+        enforcedLocks: Map<Int, Char>,
+        inputMap: Map<Int, Char>
+    ): Int? {
         for (i in 0 until slot.length) {
-            if (!slot.lockedIndices.containsKey(i) && !inputMap.containsKey(i)) {
+            if (!enforcedLocks.containsKey(i) && !inputMap.containsKey(i)) {
                 return i
             }
         }
         return null
     }
 
-    private fun findNextUnlockedIndexAfter(
+    private fun findNextEditableIndexAfter(
         slot: WordSlot,
+        enforcedLocks: Map<Int, Char>,
         inputMap: Map<Int, Char>,
         justTypedIndex: Int
     ): Int {
         for (i in (justTypedIndex + 1) until slot.length) {
-            if (!slot.lockedIndices.containsKey(i) && !inputMap.containsKey(i)) {
+            if (!enforcedLocks.containsKey(i) && !inputMap.containsKey(i)) {
                 return i
             }
         }
         for (i in 0..justTypedIndex) {
-            if (!slot.lockedIndices.containsKey(i) && !inputMap.containsKey(i)) {
+            if (!enforcedLocks.containsKey(i) && !inputMap.containsKey(i)) {
                 return i
             }
         }
         for (i in (slot.length - 1) downTo 0) {
-            if (!slot.lockedIndices.containsKey(i)) return i
+            if (!enforcedLocks.containsKey(i)) return i
         }
         return justTypedIndex
     }
