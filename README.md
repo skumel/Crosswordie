@@ -3,7 +3,7 @@
 **Clueless Crossword × Wordle Deduction** — An original, offline-first Android puzzle game built with **Kotlin** and **Jetpack Compose (Material 3)**.
 
 ## 📥 Download APK
-- **[Download Latest `Crosswordie-v1.1.0.apk` from Releases](https://github.com/skumel/Crosswordie/releases/latest)**
+- **[Download Latest `Crosswordie-v1.2.0.apk` from Releases](https://github.com/skumel/Crosswordie/releases/latest)**
 - Or download [`Crosswordie-v1.0.apk`](./Crosswordie-v1.0.apk) (always updated to the latest build) directly from the repository root.
 
 ---
